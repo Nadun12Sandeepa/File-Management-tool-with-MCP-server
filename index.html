@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>File Manager — Groq + MCP</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#080b0f;--s1:#0d1117;--s2:#111820;--s3:#161f2a;
+  --border:#1c2530;--border2:#233040;
+  --acc:#00c896;--acc2:#0096ff;--warn:#ffaa00;--err:#ff4466;
+  --text:#c8d8e8;--muted:#4a6070;--muted2:#7a9ab0;
+  --mono:'IBM Plex Mono',monospace;--sans:'Syne',sans-serif;
+}
+html,body{height:100%;overflow:hidden}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);display:flex;flex-direction:column}
+
+/* scan lines */
+body::after{content:'';position:fixed;inset:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,200,150,0.012) 3px,rgba(0,200,150,0.012) 4px);
+  pointer-events:none;z-index:999}
+
+/* ── HEADER ── */
+header{
+  background:var(--s1);border-bottom:1px solid var(--border2);
+  padding:0 24px;height:52px;display:flex;align-items:center;
+  gap:16px;flex-shrink:0;
+}
+.logo{display:flex;align-items:center;gap:10px}
+.logo-icon{
+  width:30px;height:30px;border-radius:6px;
+  background:linear-gradient(135deg,var(--acc),var(--acc2));
+  display:flex;align-items:center;justify-content:center;
+  font-size:14px;
+}
+.logo-text{font-size:1rem;font-weight:800;letter-spacing:-0.5px}
+.logo-text span{color:var(--acc)}
+
+.header-status{
+  margin-left:auto;display:flex;align-items:center;gap:20px;
+}
+.status-pill{
+  display:flex;align-items:center;gap:6px;
+  font-family:var(--mono);font-size:10px;color:var(--muted2);
+}
+.status-dot{width:6px;height:6px;border-radius:50%;background:var(--acc);
+  animation:pulse 2s ease infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+
+.btn-clear{
+  font-family:var(--mono);font-size:10px;
+  padding:5px 12px;border-radius:4px;
+  background:transparent;border:1px solid var(--border2);
+  color:var(--muted2);cursor:pointer;transition:all 0.15s;
+}
+.btn-clear:hover{border-color:var(--err);color:var(--err)}
+
+/* ── LAYOUT ── */
+.app{display:flex;flex:1;overflow:hidden}
+
+/* ── SIDEBAR ── */
+.sidebar{
+  width:220px;flex-shrink:0;background:var(--s1);
+  border-right:1px solid var(--border2);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.sb-section{padding:14px 14px 8px;border-bottom:1px solid var(--border)}
+.sb-label{font-family:var(--mono);font-size:9px;letter-spacing:2px;
+  text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+
+/* tool chips */
+.tool-chip{
+  display:flex;align-items:center;gap:8px;
+  padding:7px 10px;border-radius:6px;margin-bottom:3px;
+  cursor:pointer;border:1px solid transparent;transition:all 0.15s;
+  font-size:0.78rem;
+}
+.tool-chip:hover{background:rgba(0,200,150,0.06);border-color:rgba(0,200,150,0.15)}
+.tool-chip.active{background:rgba(0,200,150,0.1);border-color:rgba(0,200,150,0.25)}
+.tc-icon{font-size:0.9rem;flex-shrink:0}
+.tc-name{font-family:var(--mono);font-size:10px;color:var(--acc);font-weight:500}
+.tc-desc{font-size:0.7rem;color:var(--muted2);margin-top:1px;line-height:1.4}
+
+/* quick prompts */
+.qp{
+  padding:7px 10px;border-radius:5px;margin-bottom:3px;
+  background:var(--s2);border:1px solid var(--border);
+  font-size:0.76rem;color:var(--muted2);cursor:pointer;
+  transition:all 0.15s;line-height:1.5;
+}
+.qp:hover{background:var(--s3);border-color:var(--border2);color:var(--text)}
+
+.sb-bottom{margin-top:auto;padding:12px 14px;border-top:1px solid var(--border)}
+.session-id{font-family:var(--mono);font-size:9px;color:var(--muted)}
+
+/* ── MAIN CHAT ── */
+.chat-area{flex:1;display:flex;flex-direction:column;overflow:hidden}
+
+/* messages */
+.messages{
+  flex:1;overflow-y:auto;padding:24px;
+  display:flex;flex-direction:column;gap:20px;
+  scroll-behavior:smooth;
+}
+.messages::-webkit-scrollbar{width:4px}
+.messages::-webkit-scrollbar-track{background:transparent}
+.messages::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+/* welcome */
+.welcome{
+  text-align:center;padding:48px 24px;
+  animation:fadeUp 0.5s ease both;
+}
+@keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.welcome h2{font-size:1.6rem;font-weight:800;margin-bottom:8px;
+  background:linear-gradient(90deg,#fff,var(--acc));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.welcome p{font-size:0.85rem;color:var(--muted2);line-height:1.8}
+
+/* message bubbles */
+.msg{display:flex;gap:12px;animation:fadeUp 0.3s ease both}
+.msg.user{flex-direction:row-reverse}
+
+.msg-avatar{
+  width:32px;height:32px;border-radius:8px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;font-size:14px;
+}
+.msg.user .msg-avatar{background:rgba(0,150,255,0.2);border:1px solid rgba(0,150,255,0.3)}
+.msg.assistant .msg-avatar{background:rgba(0,200,150,0.15);border:1px solid rgba(0,200,150,0.25)}
+
+.msg-body{max-width:72%}
+.msg.user .msg-body{align-items:flex-end;display:flex;flex-direction:column}
+
+.msg-bubble{
+  padding:12px 16px;border-radius:12px;
+  font-size:0.875rem;line-height:1.75;
+}
+.msg.user .msg-bubble{
+  background:rgba(0,150,255,0.12);
+  border:1px solid rgba(0,150,255,0.2);
+  border-radius:12px 4px 12px 12px;
+  color:#d0e8ff;
+}
+.msg.assistant .msg-bubble{
+  background:var(--s2);
+  border:1px solid var(--border2);
+  border-radius:4px 12px 12px 12px;
+  white-space:pre-wrap;
+}
+
+/* tool badge */
+.tool-badge{
+  display:inline-flex;align-items:center;gap:5px;
+  font-family:var(--mono);font-size:9px;letter-spacing:0.5px;
+  padding:3px 8px;border-radius:3px;margin-bottom:6px;
+  background:rgba(0,200,150,0.1);border:1px solid rgba(0,200,150,0.2);
+  color:var(--acc);
+}
+
+/* typing indicator */
+.typing{display:flex;align-items:center;gap:5px;padding:4px 0}
+.typing span{width:6px;height:6px;border-radius:50%;background:var(--acc);
+  animation:bounce 1.2s ease infinite}
+.typing span:nth-child(2){animation-delay:0.2s}
+.typing span:nth-child(3){animation-delay:0.4s}
+@keyframes bounce{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-6px)}}
+
+/* tool running indicator */
+.tool-running{
+  display:flex;align-items:center;gap:8px;
+  font-family:var(--mono);font-size:11px;color:var(--acc);
+  padding:8px 12px;background:rgba(0,200,150,0.05);
+  border:1px solid rgba(0,200,150,0.15);border-radius:6px;
+  margin-bottom:8px;
+}
+.tr-spinner{
+  width:12px;height:12px;border-radius:50%;
+  border:2px solid rgba(0,200,150,0.2);
+  border-top-color:var(--acc);
+  animation:spin 0.7s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── INPUT BAR ── */
+.input-bar{
+  background:var(--s1);border-top:1px solid var(--border2);
+  padding:16px 24px;flex-shrink:0;
+}
+.input-row{
+  display:flex;gap:10px;align-items:flex-end;
+  background:var(--s2);border:1px solid var(--border2);
+  border-radius:10px;padding:10px 14px;
+  transition:border-color 0.2s;
+}
+.input-row:focus-within{border-color:rgba(0,200,150,0.35)}
+
+#user-input{
+  flex:1;background:transparent;border:none;outline:none;
+  color:var(--text);font-family:var(--sans);font-size:0.875rem;
+  line-height:1.6;resize:none;max-height:120px;min-height:24px;
+}
+#user-input::placeholder{color:var(--muted)}
+
+.send-btn{
+  width:34px;height:34px;border-radius:7px;flex-shrink:0;
+  background:var(--acc);border:none;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:all 0.15s;font-size:14px;
+}
+.send-btn:hover{background:#00e0aa;transform:scale(1.05)}
+.send-btn:disabled{background:var(--border2);cursor:not-allowed;transform:none}
+
+.input-hint{
+  font-family:var(--mono);font-size:10px;color:var(--muted);
+  margin-top:8px;padding-left:2px;
+}
+</style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🗂</div>
+    <div class="logo-text">File<span>Manager</span></div>
+  </div>
+  <div class="header-status">
+    <div class="status-pill"><div class="status-dot"></div>MCP Connected</div>
+    <div class="status-pill">⚡ Groq AI</div>
+    <button class="btn-clear" onclick="clearChat()">✕ Clear Chat</button>
+  </div>
+</header>
+
+<!-- ── LAYOUT ── -->
+<div class="app">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sb-section">
+      <div class="sb-label">MCP Tools</div>
+      <div id="tools-list"><!-- filled by JS --></div>
+    </div>
+
+    <div class="sb-section" style="border-bottom:none;flex:1;overflow-y:auto">
+      <div class="sb-label">Quick Prompts</div>
+      <div class="qp" onclick="setInput('What is my home directory and what folders do I have?')">🏠 Show my home directory</div>
+      <div class="qp" onclick="setInput('List all files in my Documents folder')">📄 List Documents</div>
+      <div class="qp" onclick="setInput('Search for all PDF files in my Downloads folder')">🔍 Find PDFs in Downloads</div>
+      <div class="qp" onclick="setInput('List all files on my Desktop')">🖥️ List Desktop files</div>
+      <div class="qp" onclick="setInput('Create a file called notes.txt on my Desktop with the content: My notes from today')">✍️ Create a notes file</div>
+      <div class="qp" onclick="setInput('Search for all Python .py files in my Documents')">🐍 Find Python files</div>
+    </div>
+
+    <div class="sb-bottom">
+      <div class="session-id">Session: <span id="session-label"></span></div>
+    </div>
+  </aside>
+
+  <!-- CHAT -->
+  <div class="chat-area">
+    <div class="messages" id="messages">
+      <div class="welcome" id="welcome">
+        <h2>Personal File Manager</h2>
+        <p>Powered by Groq AI + Python MCP Server<br>
+        Ask me to list, read, search, or create files on your computer.</p>
+      </div>
+    </div>
+
+    <div class="input-bar">
+      <div class="input-row">
+        <textarea id="user-input" rows="1" placeholder="Ask about your files… e.g. 'List my Documents folder'"></textarea>
+        <button class="send-btn" id="send-btn" onclick="sendMessage()">➤</button>
+      </div>
+      <div class="input-hint">Enter to send &nbsp;·&nbsp; Shift+Enter for new line</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Session ID ─────────────────────────────────────────────
+// A random ID per browser tab keeps conversations separate
+const SESSION_ID = Math.random().toString(36).slice(2, 10);
+document.getElementById("session-label").textContent = SESSION_ID;
+
+// ── Load tools from Flask /tools endpoint ──────────────────
+fetch("/tools")
+  .then(r => r.json())
+  .then(data => {
+    const icons = {
+      list_files: "📁", read_file: "📄", search_files: "🔍",
+      create_file: "✍️", get_system_info: "💻"
+    };
+    const container = document.getElementById("tools-list");
+    data.tools.forEach(t => {
+      const div = document.createElement("div");
+      div.className = "tool-chip";
+      div.innerHTML = `
+        <span class="tc-icon">${icons[t.name] || "🔧"}</span>
+        <div>
+          <div class="tc-name">${t.name}</div>
+          <div class="tc-desc">${t.description.slice(0, 55)}…</div>
+        </div>`;
+      // Clicking a tool chip fills the input with an example query
+      div.onclick = () => setInput(`Use ${t.name} tool`);
+      container.appendChild(div);
+    });
+  });
+
+// ── Auto-resize textarea ───────────────────────────────────
+const input = document.getElementById("user-input");
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 120) + "px";
+});
+
+// Enter = send, Shift+Enter = newline
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+// ── Set input text (from quick prompts) ───────────────────
+function setInput(text) {
+  input.value = text;
+  input.focus();
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 120) + "px";
+}
+
+// ── Add a message bubble to the chat ──────────────────────
+function addMessage(role, text, toolsUsed = []) {
+  // Hide welcome screen on first message
+  const welcome = document.getElementById("welcome");
+  if (welcome) welcome.remove();
+
+  const msgs  = document.getElementById("messages");
+  const div   = document.createElement("div");
+  div.className = `msg ${role}`;
+
+  const avatar = role === "user" ? "👤" : "🤖";
+
+  // Build tool badges HTML
+  const badges = toolsUsed.map(t =>
+    `<div class="tool-badge">🔧 ${t}</div>`
+  ).join("");
+
+  div.innerHTML = `
+    <div class="msg-avatar">${avatar}</div>
+    <div class="msg-body">
+      ${badges}
+      <div class="msg-bubble">${escapeHtml(text)}</div>
+    </div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+// ── Add a "tool running" indicator ─────────────────────────
+function addToolRunning(toolName) {
+  const msgs = document.getElementById("messages");
+  const div  = document.createElement("div");
+  div.className = "msg assistant";
+  div.id = "tool-running-indicator";
+  div.innerHTML = `
+    <div class="msg-avatar">🤖</div>
+    <div class="msg-body">
+      <div class="tool-running">
+        <div class="tr-spinner"></div>
+        Running tool: <strong>${toolName}</strong>
+      </div>
+    </div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+// ── Add typing indicator ───────────────────────────────────
+function addTyping() {
+  const msgs = document.getElementById("messages");
+  const div  = document.createElement("div");
+  div.className = "msg assistant";
+  div.id = "typing-indicator";
+  div.innerHTML = `
+    <div class="msg-avatar">🤖</div>
+    <div class="msg-body">
+      <div class="msg-bubble">
+        <div class="typing"><span></span><span></span><span></span></div>
+      </div>
+    </div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function removeIndicators() {
+  ["typing-indicator", "tool-running-indicator"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+  });
+}
+
+// ── Send message (using SSE streaming) ────────────────────
+async function sendMessage() {
+  const text = input.value.trim();
+  if (!text) return;
+
+  // Disable input while processing
+  input.value = "";
+  input.style.height = "auto";
+  document.getElementById("send-btn").disabled = true;
+
+  // Show user message
+  addMessage("user", text);
+  addTyping();
+
+  // Create a placeholder bubble for streaming assistant reply
+  let assistantDiv = null;
+  let assistantBubble = null;
+  let fullReply = "";
+  let toolsUsed = [];
+
+  try {
+    // POST to /chat/stream and read Server-Sent Events
+    const response = await fetch("/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text, session_id: SESSION_ID })
+    });
+
+    const reader   = response.body.getReader();
+    const decoder  = new TextDecoder();
+    let   buffer   = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop(); // keep incomplete last line in buffer
+
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const raw = line.slice(6).trim();
+        if (!raw) continue;
+
+        let evt;
+        try { evt = JSON.parse(raw); } catch { continue; }
+
+        if (evt.tool) {
+          // Tool is being called — show indicator
+          removeIndicators();
+          addToolRunning(evt.tool);
+
+        } else if (evt.token) {
+          // A new token arrived — build up the assistant reply
+          removeIndicators();
+          fullReply += evt.token;
+
+          if (!assistantDiv) {
+            // Create the assistant bubble on first token
+            const welcome = document.getElementById("welcome");
+            if (welcome) welcome.remove();
+
+            const msgs = document.getElementById("messages");
+            assistantDiv = document.createElement("div");
+            assistantDiv.className = "msg assistant";
+            assistantDiv.innerHTML = `
+              <div class="msg-avatar">🤖</div>
+              <div class="msg-body">
+                <div class="msg-bubble" id="stream-bubble"></div>
+              </div>`;
+            msgs.appendChild(assistantDiv);
+            assistantBubble = document.getElementById("stream-bubble");
+          }
+
+          // Update bubble text — escapeHtml prevents XSS
+          assistantBubble.textContent = fullReply;
+          document.getElementById("messages").scrollTop = 99999;
+
+        } else if (evt.done) {
+          // Stream complete
+          toolsUsed = evt.tools_used || [];
+          removeIndicators();
+
+          // Add tool badges above the bubble if tools were used
+          if (toolsUsed.length > 0 && assistantDiv) {
+            const body = assistantDiv.querySelector(".msg-body");
+            const badges = toolsUsed.map(t =>
+              `<div class="tool-badge">🔧 ${t}</div>`
+            ).join("");
+            body.insertAdjacentHTML("afterbegin", badges);
+          }
+
+          // If no reply was streamed (edge case), show fallback
+          if (!assistantDiv && fullReply) {
+            addMessage("assistant", fullReply, toolsUsed);
+          }
+        }
+      }
+    }
+
+  } catch (err) {
+    removeIndicators();
+    addMessage("assistant", `❌ Error: ${err.message}`);
+  }
+
+  document.getElementById("send-btn").disabled = false;
+  input.focus();
+}
+
+// ── Clear chat ─────────────────────────────────────────────
+function clearChat() {
+  fetch("/clear", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: SESSION_ID })
+  });
+  const msgs = document.getElementById("messages");
+  msgs.innerHTML = `
+    <div class="welcome" id="welcome">
+      <h2>Personal File Manager</h2>
+      <p>Chat cleared. Ask me anything about your files.</p>
+    </div>`;
+}
+
+// ── HTML escape to prevent XSS ─────────────────────────────
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+</script>
+</body>
+</html>
